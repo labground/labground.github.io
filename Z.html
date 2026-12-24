@@ -1,0 +1,1339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!--
+  Chess Clock. The page is one self-contained file: no libraries, no network.
+
+  Two clocks. Tap your half to pass the turn.
+    Before the game   tap either half to start the opponent's clock; round buttons: settings, full screen
+    While running     only the two clocks (and the optional move counters); hold the half that is NOT on move: pause
+                      (an interruption such as a call or another app pauses it too; see the settings)
+    While paused      tap the half on move: resume; round buttons: reset clocks, undo last move, settings, full screen
+    After time is up  the same four round buttons; reset clocks starts a new game
+
+  Offline install: manifest.webmanifest, sw.js and icons/ only add "install to the home screen"
+  and offline launch when the folder is served over https. Opening this file directly works too, but browsers
+  treat local files differently and may forget saved settings now and then.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#080c11">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chess Clock">
+<meta name="description" content="A minimalist two-player chess clock with Fischer, Bronstein and delay time controls. Works offline.">
+<title>Chess Clock</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Cpath%20d%3D%22M0%20112A112%20112%200%200%201%20112%200H400A112%20112%200%200%201%20512%20112V254H0Z%22%20fill%3D%22%2315803d%22%2F%3E%3Cpath%20d%3D%22M0%20258H512V400A112%20112%200%200%201%20400%20512H112A112%20112%200%200%201%200%20400Z%22%20fill%3D%22%231a2330%22%2F%3E%3Crect%20y%3D%22254%22%20width%3D%22512%22%20height%3D%224%22%20fill%3D%22%23000%22%2F%3E%3Cg%20transform%3D%22rotate(180%20256%20256)%22%3E%3Cg%20transform%3D%22translate(256%20385)%20scale(1)%20translate(-256%20-385)%22%3E%3Cpath%20d%3D%22M151%20337H105V385H151V433H105M261%20337H307V433H261ZM361%20337H407V433H361Z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%2224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%22206%22%20cy%3D%22355%22%20r%3D%2213%22%20fill%3D%22%23fff%22%2F%3E%3Ccircle%20cx%3D%22206%22%20cy%3D%22415%22%20r%3D%2213%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(256%20385)%20scale(1)%20translate(-256%20-385)%22%3E%3Cpath%20d%3D%22M151%20337H105V385H151V433H105M261%20337H307V433H261ZM361%20337H407V433H361Z%22%20fill%3D%22none%22%20stroke%3D%22%2371819a%22%20stroke-width%3D%2224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%22206%22%20cy%3D%22355%22%20r%3D%2213%22%20fill%3D%22%2371819a%22%2F%3E%3Ccircle%20cx%3D%22206%22%20cy%3D%22415%22%20r%3D%2213%22%20fill%3D%22%2371819a%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+
+:root{
+  --bg:#080c11;
+  --panel:#121922;
+  --panel-2:#1a2330;
+  --panel-3:#243141;
+  --line:#2b394a;
+  --ink:#f1f5f9;
+  --ink-2:#a3b1c2;
+  --ink-3:#71819a;
+  --green:#15803d;
+  --green-deep:#14532d;
+  --amber:#b45309;
+  --red:#b91c1c;
+  --blue:#2563eb;
+  --focus:#93c5fd;
+}
+
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  overflow:hidden;
+  overscroll-behavior:none;
+  -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+  touch-action:manipulation;
+}
+button{font:inherit;color:inherit}
+input{font:inherit;color:inherit;-webkit-user-select:text;user-select:text}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------- layout: two full-height tap zones, nothing else ---------- */
+#app{
+  position:fixed;top:0;right:0;bottom:0;left:0;
+  display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);
+  background:#000;
+}
+
+.zone{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  min-height:0;overflow:hidden;
+  background:var(--panel);color:var(--ink-2);
+  cursor:pointer;touch-action:none;outline:none;
+  padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);
+  transition:background-color .18s ease,filter .18s ease;
+}
+/* The divider line is drawn inside the halves, so no strip of the screen is a dead spot. */
+.zone.top{padding-top:env(safe-area-inset-top);box-shadow:inset 0 -1px 0 #000}
+.zone.bottom{padding-bottom:env(safe-area-inset-bottom);box-shadow:inset 0 1px 0 #000}
+.zone:focus-visible{box-shadow:inset 0 0 0 4px var(--focus)}
+
+/* Press-and-hold feedback: the zone slowly brightens while a finger stays down.
+   The .7s must match HOLD_MS in the script. */
+.zone::before{
+  content:"";position:absolute;top:0;right:0;bottom:0;left:0;
+  background:#fff;opacity:0;pointer-events:none;transition:opacity .12s ease;
+}
+.zone.holding::before{opacity:.16;transition:opacity .7s linear}
+
+.inner{
+  position:relative;z-index:1;flex:1 1 auto;align-self:stretch;min-width:0;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 10px;
+  font-size:14px;font-size:clamp(13px,3.7vw,19px);font-size:clamp(12px,min(3.7vw,3.4dvh),19px);
+  pointer-events:none;
+}
+.zone.top .inner{transform:rotate(180deg)}
+body.noflip .zone.top .inner{transform:none}
+
+.time{
+  font-weight:700;line-height:1;letter-spacing:-.02em;white-space:nowrap;
+  font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
+  font-size:26vw;font-size:min(30vw,28vh);font-size:min(30vw,28dvh);
+}
+.time.long{font-size:21vw;font-size:min(23vw,28vh);font-size:min(23vw,28dvh)}
+.time.tenths{font-size:30vw;font-size:min(36vw,28vh);font-size:min(36vw,28dvh)}
+
+/* One hint line, pinned to the edge nearest each player. It is absent while a game is running. */
+.foot{
+  position:absolute;left:10px;right:10px;margin:0 auto;
+  bottom:14px;bottom:clamp(10px,3dvh,22px);
+  width:-moz-fit-content;width:fit-content;max-width:calc(100% - 20px);
+  padding:.3em .85em;border-radius:999px;
+  background:rgba(255,255,255,.14);color:var(--ink);
+  font-weight:600;letter-spacing:.02em;text-align:center;
+}
+
+/* clock colors by state */
+.zone .time{color:var(--ink)}
+.st-running .zone:not(.active) .time,
+.st-paused .zone:not(.active) .time{color:var(--ink-3)}
+.zone.active .time{color:#fff}
+.zone.warn:not(.active) .time{color:#fbbf24}
+.zone.critw:not(.active) .time{color:#f87171}
+.zone.flagged .time{color:#fff}
+
+.zone.active{background:var(--green);color:#fff}
+.zone.active.low{background:var(--amber)}
+.zone.active.crit{background:var(--red);animation:pulse 1s ease-in-out infinite}
+/* Before the game the pill also carries a caption, the time control, above the hint. Two lines on tall
+   screens; one line on short (sideways) screens, where a second line would run into the time. */
+.foot.cap{border-radius:1.25em;line-height:1.4;padding:.45em 1em}
+.foot.cap .c,.foot.cap .h{display:block}
+.foot.cap .c{font-weight:800}
+@media (max-height:480px){
+  .foot.cap{border-radius:999px;line-height:inherit;padding:.3em .85em}
+  .foot.cap .c,.foot.cap .h{display:inline}
+  .foot.cap .c::after{content:"\0020\00b7\0020"}
+}
+.zone.active .foot,.zone.flagged .foot{background:rgba(0,0,0,.3);color:#fff}
+.zone.flagged{background:var(--red);color:#fff}
+.st-paused .zone{filter:saturate(.45) brightness(.8)}
+.st-paused .zone.active.crit{animation:none}
+@keyframes pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.22)}}
+@media (prefers-reduced-motion:reduce){.zone.active.crit{animation:none}}
+
+/* ---------- optional Black & White theme ----------
+   One panel stays black and the other stays white in every state and on every turn: the
+   colors never swap or change. Whose turn it is shows without touching the panels: the
+   clock on move keeps full contrast and carries a short underline, the other clock is
+   dimmed, and each player reads the color of their own half. Low time widens the underline
+   and makes it pulse; the last seconds pulse the digits too. */
+body.bw .zone.top{background:#0b0b0b;color:#fff}
+body.bw .zone.bottom{background:#f4f4f4;color:#111}
+body.bw .zone.top .time{color:#fff}
+body.bw .zone.bottom .time{color:#111}
+body.bw .st-running .zone.top:not(.active) .time,
+body.bw .st-paused .zone.top:not(.active) .time,
+body.bw .st-over .zone.top:not(.flagged) .time{color:#8f8f8f}
+body.bw .st-running .zone.bottom:not(.active) .time,
+body.bw .st-paused .zone.bottom:not(.active) .time,
+body.bw .st-over .zone.bottom:not(.flagged) .time{color:#6f6f6f}
+body.bw .zone.top .foot{background:rgba(255,255,255,.16);color:#fff}
+body.bw .zone.bottom .foot{background:rgba(0,0,0,.09);color:#111}
+body.bw .st-paused .zone{filter:none}
+body.bw .zone.active.crit{animation:none}
+body.bw .zone.bottom::before{background:#000}   /* hold feedback darkens the white half */
+body.bw .zone.top:focus-visible{box-shadow:inset 0 0 0 4px rgba(255,255,255,.65)}
+body.bw .zone.bottom:focus-visible{box-shadow:inset 0 0 0 4px rgba(0,0,0,.45)}
+
+/* the underline that marks the clock on move, while the clock runs */
+body.bw .time{position:relative}
+body.bw .time::after{
+  content:"";position:absolute;left:50%;bottom:-.14em;transform:translateX(-50%);
+  width:1.1em;height:.05em;min-height:3px;border-radius:2px;
+  background:currentColor;opacity:0;transition:width .15s ease,opacity .15s ease;
+}
+body.bw .st-running .zone.active .time::after{opacity:1}
+body.bw .st-running .zone.active.low .time::after{width:2.4em;animation:bwBar 1s ease-in-out infinite}
+body.bw .st-running .zone.active.crit .time::after{width:2.4em;height:.085em;min-height:5px;animation:bwBar .4s ease-in-out infinite}
+body.bw .st-running .zone.active.crit .time{animation:bwTime .5s ease-in-out infinite}
+@keyframes bwBar{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes bwTime{0%,100%{opacity:1}50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){
+  body.bw .st-running .zone.active.low .time::after,
+  body.bw .st-running .zone.active.crit .time::after,
+  body.bw .st-running .zone.active.crit .time{animation:none}
+}
+
+/* ---------- sheets (settings + confirm) ---------- */
+.sheet{
+  position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;
+  display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(0,0,0,.62);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  touch-action:none;
+}
+.sheet.center{align-items:center;padding:20px}
+.panel{
+  width:100%;max-width:560px;max-height:94vh;max-height:94dvh;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
+  background:var(--panel);border:1px solid var(--line);border-bottom:0;
+  border-radius:24px 24px 0 0;
+  padding:18px 16px 18px;padding-bottom:calc(18px + env(safe-area-inset-bottom));
+  box-shadow:0 -10px 40px rgba(0,0,0,.5);outline:none;
+}
+.panel.small{max-width:380px;border-radius:24px;border-bottom:1px solid var(--line)}
+@media (min-width:600px){.sheet{align-items:center}.panel{border-radius:24px;border-bottom:1px solid var(--line)}}
+
+.ph{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h2{margin:0;font-size:22px}
+h3{margin:22px 0 10px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
+h4.bh{margin:16px 0 4px;font-size:14px;color:var(--ink-2)}
+#blk1:not([hidden]) h4.bh,#blk1[hidden]+#blk0 h4.bh{margin-top:0}
+.x{width:40px;height:40px;border-radius:12px;border:0;background:var(--panel-2);font-size:26px;line-height:1;color:var(--ink-2);cursor:pointer}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{
+  min-width:64px;padding:11px 14px;border-radius:12px;
+  border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
+  font-weight:600;font-size:15px;cursor:pointer;
+}
+.chip[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0}
+.row .l{font-size:16px}
+#bonusRows.off .row:nth-child(2){opacity:.4}
+.stepper{display:flex;align-items:center;gap:6px}
+.sb{
+  width:44px;height:44px;border-radius:12px;border:0;padding:0;
+  background:var(--panel-3);color:var(--ink);font-size:24px;line-height:1;cursor:pointer;
+}
+.sb:active{background:var(--line)}
+.stepper input{
+  width:76px;width:clamp(56px,22vw,76px);height:44px;padding:0 4px;text-align:center;
+  font-size:18px;font-weight:600;border-radius:12px;
+  border:1px solid var(--line);background:#0c1117;
+}
+.stepper input:focus{outline:2px solid var(--blue);outline-offset:0}
+
+.seg{display:flex;gap:4px;margin-top:16px;padding:4px;border-radius:14px;background:var(--panel-2)}
+.seg button{
+  flex:1;height:44px;border:0;border-radius:11px;background:transparent;
+  color:var(--ink-2);font-weight:600;font-size:15px;cursor:pointer;
+}
+.seg button[aria-checked="true"]{background:var(--blue);color:#fff}
+.hint{margin:10px 2px 0;color:var(--ink-3);font-size:13.5px;line-height:1.45}
+.hint.big{font-size:15px;color:var(--ink-2)}
+.err{margin:16px 2px 0;color:#fca5a5;font-size:14px}
+.how{margin-top:6px}
+.how summary{
+  margin:16px 0 8px;padding:6px 0;list-style:none;cursor:pointer;
+  font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);
+}
+.how summary::-webkit-details-marker{display:none}
+.how summary::before{content:"\25B8";display:inline-block;width:1.3em}
+.how[open] summary::before{content:"\25BE"}
+.how summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.help{margin:0;padding-left:20px;color:var(--ink-2);font-size:14px;line-height:1.5}
+.help li+li{margin-top:5px}
+
+.opt{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:13px 0;border-top:1px solid var(--line);font-size:16px;cursor:pointer;
+}
+.opt small{display:block;margin-top:2px;color:var(--ink-3);font-size:13px}
+.opt input[type=checkbox]{
+  -webkit-appearance:none;appearance:none;position:relative;flex:none;
+  width:52px;height:32px;margin:0;border-radius:999px;background:var(--panel-3);
+  transition:background-color .15s ease;cursor:pointer;
+}
+.opt input[type=checkbox]::after{
+  content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;
+  background:#fff;transition:transform .15s ease;
+}
+.opt input[type=checkbox]:checked{background:#16a34a}
+.opt input[type=checkbox]:checked::after{transform:translateX(20px)}
+.opt input[type=checkbox]:disabled{opacity:.4;cursor:default}
+.opt input[type=checkbox]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+.btn{
+  height:50px;padding:0 20px;border-radius:14px;border:0;
+  background:var(--panel-3);color:var(--ink);font-weight:700;font-size:16px;cursor:pointer;
+}
+.btn.primary{background:var(--blue);color:#fff}
+.btn.danger{background:var(--red);color:#fff}
+.btn.wide{width:100%;margin-top:12px}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.pf{display:flex;gap:10px;margin-top:22px}
+.pf .btn{flex:1}
+/* ---------- round buttons on the divider: before the game, while paused, after time is up ---------- */
+.dock{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);z-index:5;display:flex;justify-content:center;gap:10px;gap:clamp(10px,3vw,16px);pointer-events:none}
+.dock[hidden],.dbtn[hidden],.cnt[hidden]{display:none}
+.dbtn{
+  width:48px;height:48px;width:clamp(48px,14vw,56px);height:clamp(48px,14vw,56px);padding:0;border-radius:50%;
+  border:1.5px solid rgba(255,255,255,.28);background:rgba(8,12,17,.78);color:#fff;
+  display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;
+  box-shadow:0 2px 10px rgba(0,0,0,.35);
+}
+.dbtn svg{width:46%;height:46%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dbtn:disabled{opacity:.38;cursor:default}
+.dbtn:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+@media (max-height:480px){.dbtn{width:48px;height:48px}}
+
+/* ---------- optional move counter: a small number in the outer bottom-right corner of each clock ---------- */
+.cnt{position:absolute;right:12px;bottom:10px;font-size:13px;font-size:clamp(13px,3.6vw,16px);line-height:1;font-weight:700;opacity:.55;font-variant-numeric:tabular-nums;pointer-events:none}
+body.noflip .zone.top .cnt{bottom:auto;top:10px}
+body.noflip .zone.top .foot{bottom:auto;top:14px;top:clamp(10px,3dvh,22px)}   /* upright: keep the hint off the divider */
+body.counters .foot{max-width:calc(100% - 96px)}                               /* leaves room for the counter on both sides */
+@media (max-height:480px){.cnt{bottom:8px}body.noflip .zone.top .cnt{top:8px}}
+
+.how h4{margin:12px 0 6px;font-size:14px;color:var(--ink)}
+.how p{margin:8px 0;color:var(--ink-2);font-size:14px;line-height:1.5}
+.how a{color:var(--ink);text-underline-offset:2px}
+</style>
+</head>
+<body>
+<noscript>This chess clock needs JavaScript.</noscript>
+
+<main id="app" class="st-idle">
+
+  <section class="zone top" id="z1" role="button" tabindex="0" aria-label="Top player's clock. Tap after your move.">
+    <div class="inner">
+      <div class="time">05:00</div>
+      <div class="foot" hidden></div>
+      <span class="cnt" aria-hidden="true" hidden>0</span>
+    </div>
+  </section>
+
+  <section class="zone bottom" id="z0" role="button" tabindex="0" aria-label="Bottom player's clock. Tap after your move.">
+    <div class="inner">
+      <div class="time">05:00</div>
+      <div class="foot" hidden></div>
+      <span class="cnt" aria-hidden="true" hidden>0</span>
+    </div>
+  </section>
+
+  <div class="dock" id="dock" hidden>
+    <button type="button" class="dbtn" id="dReset" aria-label="Reset clocks" title="Reset clocks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+    <button type="button" class="dbtn" id="dUndo" aria-label="Undo last move" title="Undo last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button type="button" class="dbtn" id="dSettings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button type="button" class="dbtn" id="dFs" aria-label="Full screen" title="Full screen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"></svg></button>
+  </div>
+
+</main>
+
+<!-- Controls for keyboard and screen-reader users. They are visually hidden, so a touch can never hit them. -->
+<nav class="sr" aria-label="Clock controls">
+  <button type="button" id="bPause" disabled>Pause</button>
+  <button type="button" id="bSound" aria-pressed="true">Sound</button>
+</nav>
+
+<div class="sr" id="sr" role="status" aria-live="polite"></div>
+
+<!-- Settings -->
+<div class="sheet" id="sheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+    <div class="ph">
+      <h2 id="sheetTitle">Settings</h2>
+      <button type="button" class="x" id="sheetClose" aria-label="Close without saving">&times;</button>
+    </div>
+
+    <h3>Quick presets</h3>
+    <div class="chips" id="presets"></div>
+
+    <h3>Time control</h3>
+    <div class="pblock" id="blk1" hidden></div>
+    <div class="pblock" id="blk0"></div>
+    <div class="seg" id="modeSeg" role="radiogroup" aria-label="Increment type">
+      <button type="button" role="radio" data-mode="fischer">Fischer</button>
+      <button type="button" role="radio" data-mode="bronstein">Bronstein</button>
+      <button type="button" role="radio" data-mode="delay">Delay</button>
+    </div>
+    <p class="hint" id="modeHint"></p>
+    <label class="opt" style="margin-top:12px">
+      <span>Different settings per player<small>For handicap games</small></span>
+      <input type="checkbox" data-key="split">
+    </label>
+
+    <h3>Extra time after a move</h3>
+    <div id="bonusRows"></div>
+    <p class="hint">Example: the classical control adds 30 minutes after move 40. Set the move number to 0 to turn this off.</p>
+
+    <h3>Options</h3>
+    <label class="opt"><span>Sound</span><input type="checkbox" data-key="sound"></label>
+    <label class="opt"><span>Low-time beeps<small>Last 10 seconds of the running clock</small></span><input type="checkbox" data-key="beeps"></label>
+    <label class="opt" id="rowVib"><span>Vibration</span><input type="checkbox" data-key="vibrate"></label>
+    <label class="opt"><span>Keep screen on<small id="wakeNote">While a game is in progress</small></span><input type="checkbox" data-key="wake" id="optWake"></label>
+    <label class="opt"><span>Pause when interrupted<small>A call, another app or the lock screen</small></span><input type="checkbox" data-key="autoPause"></label>
+    <label class="opt"><span>Face-to-face layout<small>Rotate the top clock for your opponent</small></span><input type="checkbox" data-key="flip"></label>
+    <label class="opt"><span>Black &amp; White theme<small>One black and one white clock; the clock on move is underlined</small></span><input type="checkbox" data-key="bw"></label>
+    <label class="opt"><span>Move counter<small>A small number in the corner of each clock</small></span><input type="checkbox" data-key="moveCounter"></label>
+
+    <details class="how">
+      <summary>About</summary>
+      <p>Created by <a href="https://mortezamirmojarabian.github.io/" target="_blank" rel="noopener">Morteza Mirmojarabian</a>.</p>
+      <p><a href="https://mortezamirmojarabian.github.io/" target="_blank" rel="noopener">Feedback and contact</a> <small>(opens the website; needs an internet connection)</small></p>
+      <h4>How to use</h4>
+      <ul class="help">
+        <li>Before the game, tap either half to start your opponent&rsquo;s clock. This first tap is not a move.</li>
+        <li>While the clock runs, tap your own half after each move to pass the clock.</li>
+        <li>To pause, hold the half that is not on move.</li>
+        <li>While paused, tap the half on move to resume.</li>
+        <li>While paused or after time is up, use the round buttons between the two clocks: Reset clocks, Undo last move, Settings and Full screen.</li>
+        <li>After time is up, Reset clocks starts a new game.</li>
+        <li>Touched the wrong half? Undo last move reverses the latest clock press, even after time is up.</li>
+        <li>If the app is interrupted (a call, another app, a locked screen), a running clock pauses by itself.</li>
+      </ul>
+      <h4>Offline use and installation</h4>
+      <ul class="help">
+        <li>Once you have opened the clock online and it has saved its files, it works without an internet connection. You do not need to install it for that.</li>
+        <li>Installing is optional. It puts the clock on your home screen or app list. Look for Install app or Add to Home Screen in your browser&rsquo;s menu; the steps differ on computers, Android and iPhone.</li>
+        <li>After an update, the first time you open the clock it may still show the old version; the new one appears the next time.</li>
+        <li>Safari can delete a website&rsquo;s saved data, including what makes offline use work, after seven days of Safari use without you interacting with that site. These are days on which you use Safari, not calendar days. According to WebKit, apps added to the Home Screen are exempt from this particular limit.</li>
+      </ul>
+    </details>
+
+    <p class="err" id="sheetErr" hidden></p>
+    <div class="pf">
+      <button type="button" class="btn" id="sheetCancel">Cancel</button>
+      <button type="button" class="btn primary" id="sheetApply">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Reset confirmation -->
+<div class="sheet center" id="confirm" hidden>
+  <div class="panel small" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" tabindex="-1">
+    <h2 id="cfTitle">Reset the clocks?</h2>
+    <p class="hint big">The current game will be lost. Your time settings stay the same.</p>
+    <div class="pf">
+      <button type="button" class="btn" id="cfNo">Cancel</button>
+      <button type="button" class="btn danger" id="cfYes">Reset clocks</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ======================================================================
+   Helpers
+   ====================================================================== */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const pad2 = n => (n < 10 ? '0' : '') + n;
+const clone = o => JSON.parse(JSON.stringify(o));
+const num1 = n => String(Math.round(n * 10) / 10);
+const perfNow = () => (window.performance && performance.now ? performance.now() : Date.now());
+
+// Reads a number from what was typed. A comma works as the decimal separator too,
+// because many phone keyboards only offer a comma.
+function toNumber(str) {
+  const n = parseFloat(String(str).replace(/,/g, '.').replace(/[^0-9.]/g, ''));
+  return isFinite(n) ? n : 0;
+}
+
+// DOM writers that skip redundant updates (render runs about 20 times a second).
+function setText(el, t) { if (el._t !== t) { el._t = t; el.textContent = t; } }
+function setHidden(el, h) { if (el._h !== h) { el._h = h; el.hidden = h; } }
+function setClass(el, c) { if (el._c !== c) { el._c = c; el.className = c; } }
+function setFlag(el, cls, on) { const k = '_f' + cls; if (el[k] !== on) { el[k] = on; el.classList.toggle(cls, on); } }
+function setDisabled(el, d) { if (el._d !== d) { el._d = d; el.disabled = d; } }
+function setAttr(el, name, v) { const k = '_a' + name; if (el[k] !== v) { el[k] = v; el.setAttribute(name, v); } }
+
+/* ======================================================================
+   Configuration
+   ====================================================================== */
+const KEY = 'chess-clock.v1';
+const STALE_MS = 12 * 3600 * 1000;   // a saved game older than this is discarded
+const MAX_BASE = 9 * 3600;           // seconds
+const MODES = ['fischer', 'bronstein', 'delay'];
+const DEFAULTS = {
+  mode: 'fischer', split: false,
+  base: [300, 300], inc: [3, 3],
+  bonusMoves: 0, bonusMin: 0,
+  sound: true, beeps: true, vibrate: true, wake: true, autoPause: true, flip: true, bw: false, moveCounter: false
+};
+const PRESETS = [
+  { label: '1+0', base: 60, inc: 0 },
+  { label: '3+0', base: 180, inc: 0 },
+  { label: '3+2', base: 180, inc: 2 },
+  { label: '5+0', base: 300, inc: 0 },
+  { label: '5+3', base: 300, inc: 3 },
+  { label: '10+0', base: 600, inc: 0 },
+  { label: '10+5', base: 600, inc: 5 },
+  { label: '15+10', base: 900, inc: 10 },
+  { label: '30+0', base: 1800, inc: 0 },
+  { label: 'Classical', base: 5400, inc: 30, bm: 40, bmin: 30,
+    title: 'Classical: 90 min plus 30 s per move, and 30 min added after move 40' }
+];
+const HINTS = {
+  fischer: 'Fischer increment: after each move, the increment is added to that player\u2019s clock.',
+  bronstein: 'Bronstein delay: after each move you get back the time you used, up to the delay. The clock never goes up.',
+  delay: 'Simple delay: at the start of each turn the clock waits for the delay to pass, then counts down. The clock never goes up.'
+};
+
+function sanitize(c) {
+  const o = Object.assign({}, DEFAULTS, c || {});
+  const n = (v, def, lo, hi) => { v = Number(v); return isFinite(v) ? clamp(v, lo, hi) : def; };
+  const b = Array.isArray(o.base) ? o.base : [];
+  const k = Array.isArray(o.inc) ? o.inc : [];
+  o.mode = MODES.includes(o.mode) ? o.mode : 'fischer';
+  o.split = o.split === true;
+  o.base = [0, 1].map(i => Math.round(n(b[i], DEFAULTS.base[i], 1, MAX_BASE)));
+  o.inc = [0, 1].map(i => Math.round(n(k[i], DEFAULTS.inc[i], 0, 3600) * 10) / 10);
+  if (!o.split) { o.base[1] = o.base[0]; o.inc[1] = o.inc[0]; }
+  o.bonusMoves = Math.round(n(o.bonusMoves, 0, 0, 999));
+  o.bonusMin = Math.round(n(o.bonusMin, 0, 0, 999));
+  ['sound', 'beeps', 'vibrate', 'wake', 'autoPause', 'flip', 'bw', 'moveCounter'].forEach(key => {
+    if (typeof o[key] !== 'boolean') o[key] = DEFAULTS[key];
+  });
+  return o;
+}
+const timeKey = c => JSON.stringify([c.mode, c.base, c.inc, c.bonusMoves, c.bonusMin]);
+
+/* ======================================================================
+   State
+   Player 0 = bottom, player 1 = top.
+   Time is never "counted down" tick by tick. Every reading is computed from
+   timestamps, so a throttled or frozen page cannot lose or gain time.
+   ====================================================================== */
+let cfg = sanitize(null);
+
+function freshGame() {
+  return {
+    status: 'idle',   // idle | running | paused | over
+    active: -1,       // player whose clock is (or was last) running
+    rem: [cfg.base[0] * 1000, cfg.base[1] * 1000],  // ms; for the active player: value at the start of the turn
+    moves: [0, 0],
+    elapsed: 0,       // ms already used in the current turn (frozen while paused)
+    segP: 0, segW: 0, // perf / wall timestamps when the current running stretch began
+    loser: -1
+  };
+}
+let G = freshGame();
+const history = [];
+let lastBeepSec = null;
+const isLive = () => G.status === 'running' || G.status === 'paused';
+
+/* ----------------------------------------------------------------------
+   Time math
+   ---------------------------------------------------------------------- */
+const delayMs = p => (cfg.mode === 'delay' ? cfg.inc[p] * 1000 : 0);
+
+// performance.now() stops while a phone sleeps, Date.now() can jump if the system
+// clock is adjusted. Taking the larger of the two covers both cases.
+function elapsedNow() {
+  if (G.status !== 'running') return G.elapsed;
+  return G.elapsed + Math.max(0, perfNow() - G.segP, Date.now() - G.segW);
+}
+function remainingOf(p, e) {
+  if (!isLive() || p !== G.active) return G.rem[p];
+  return G.rem[p] - Math.max(0, e - delayMs(p));
+}
+function fmt(ms) {
+  if (ms < 0) ms = 0;
+  const s = Math.floor(ms / 1000);
+  if (ms < 20000) return { t: s + '.' + Math.floor((ms % 1000) / 100), c: 'time tenths' };
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (h > 0) return { t: h + ':' + pad2(m) + ':' + pad2(sec), c: 'time long' };
+  return { t: pad2(m) + ':' + pad2(sec), c: 'time' };
+}
+
+// Idle caption: the time control this half is about to play, e.g. "Fischer 5 + 3".
+function caption(p) {
+  const base = cfg.base[p], inc = cfg.inc[p];
+  const mins = base % 60 === 0 ? String(base / 60) : Math.floor(base / 60) + ':' + pad2(base % 60);
+  const label = { fischer: 'Fischer', bronstein: 'Bronstein', delay: 'Delay' }[cfg.mode];
+  let c = (inc > 0 ? label + ' ' : '') + mins + ' + ' + inc;
+  if (cfg.bonusMoves > 0 && cfg.bonusMin > 0) c += ' · +' + cfg.bonusMin + ' min after move ' + cfg.bonusMoves;
+  return c;
+}
+// The hint pill holds one line of text or, before the game, a caption above the hint.
+function setFoot(el, main, hint) {
+  const key = main + '\n' + (hint || '');
+  if (el._t === key) return;
+  el._t = key;
+  if (!hint) { el.textContent = main; return; }
+  const a = document.createElement('span'), b = document.createElement('span');
+  a.className = 'c'; a.textContent = main;
+  b.className = 'h'; b.textContent = hint;
+  el.textContent = '';
+  el.append(a, b);
+}
+
+/* ======================================================================
+   DOM references
+   ====================================================================== */
+const app = $('#app');
+const sheet = $('#sheet');
+const confirmEl = $('#confirm');
+const sr = $('#sr');
+const Z = [0, 1].map(i => {
+  const root = $('#z' + i);
+  return { root, time: $('.time', root), foot: $('.foot', root), cnt: $('.cnt', root), flashText: '', flashUntil: 0 };
+});
+const dock = $('#dock'), bSettings = $('#dSettings'), bUndo = $('#dUndo'), bReset = $('#dReset'), bFs = $('#dFs');
+const bPause = $('#bPause'), bSound = $('#bSound');
+
+function announce(msg) { sr.textContent = ''; setTimeout(() => { sr.textContent = msg; }, 30); }
+function applyBodyFlags() {
+  document.body.classList.toggle('noflip', !cfg.flip);
+  document.body.classList.toggle('counters', !!cfg.moveCounter);
+  document.body.classList.toggle('bw', !!cfg.bw);
+}
+
+/* ======================================================================
+   Sound, vibration, wake lock
+   ====================================================================== */
+let actx = null;
+function audioCtx() {
+  if (!actx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      actx = new AC();
+      // iOS needs a sound started inside a user gesture to unlock audio.
+      const b = actx.createBuffer(1, 1, 22050), s = actx.createBufferSource();
+      s.buffer = b; s.connect(actx.destination); s.start(0);
+    } catch (_) { actx = null; return null; }
+  }
+  if (actx.state !== 'running' && actx.state !== 'closed') {   // 'suspended', or 'interrupted' on iOS
+    try { const r = actx.resume(); if (r && r.catch) r.catch(() => {}); } catch (_) {}
+  }
+  return actx;
+}
+['pointerup', 'touchend', 'click', 'keydown'].forEach(ev =>
+  document.addEventListener(ev, () => audioCtx(), { capture: true, passive: true }));
+
+function beep(freq, dur, vol, type, delay) {
+  if (!cfg.sound) return;
+  const a = audioCtx();
+  if (!a) return;
+  try {
+    const t = a.currentTime + (delay || 0);
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type || 'sine';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (_) {}
+}
+// The switch click: a short triangle tick that falls in pitch. The tapped half decides the pitch
+// (bottom 640 Hz, top 520 Hz), not whose clock starts.
+function clickSound(p) {
+  if (!cfg.sound) return;
+  const a = audioCtx();
+  if (!a) return;
+  try {
+    const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(p === 0 ? 640 : 520, t);
+    o.frequency.exponentialRampToValueAtTime(115, t + 0.042);
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + 0.05);
+  } catch (_) {}
+}
+function buzz(pattern) {
+  if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate(pattern); } catch (_) {} }
+}
+function alarm() {
+  beep(880, 0.35, 0.3, 'square', 0);
+  beep(880, 0.35, 0.3, 'square', 0.5);
+  beep(660, 0.8, 0.3, 'square', 1.0);
+  buzz([300, 150, 300, 150, 600]);
+}
+
+let wl = null, wlBusy = false;
+function acquireWake() {
+  if (!cfg.wake || wl || wlBusy || !isLive() || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  wlBusy = true;
+  navigator.wakeLock.request('screen').then(lock => {
+    wlBusy = false;
+    if (!isLive() || !cfg.wake) { lock.release().catch(() => {}); return; }
+    wl = lock;
+    lock.addEventListener('release', () => { if (wl === lock) wl = null; });
+  }).catch(() => { wlBusy = false; });
+}
+function releaseWake() {
+  if (wl) { const l = wl; wl = null; l.release().catch(() => {}); }
+}
+
+/* ======================================================================
+   Persistence (survives an accidental refresh or the browser discarding the tab)
+   ====================================================================== */
+let lastSave = 0;
+function save() {
+  try {
+    const g = clone(G);
+    if (G.status === 'running') g.elapsed = elapsedNow();
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, ts: Date.now(), cfg, game: g }));
+  } catch (_) {}
+}
+function validGame(g) {
+  const ok = v => typeof v === 'number' && isFinite(v);
+  return !!g && ['idle', 'running', 'paused', 'over'].includes(g.status)
+    && [-1, 0, 1].includes(g.active) && [-1, 0, 1].includes(g.loser)
+    && (g.status === 'idle' || g.active !== -1)
+    && Array.isArray(g.rem) && g.rem.length === 2 && g.rem.every(ok)
+    && Array.isArray(g.moves) && g.moves.length === 2 && g.moves.every(ok)
+    && ok(g.elapsed) && g.elapsed >= 0;
+}
+// Returns true when an unfinished game was restored (it always comes back paused).
+function load() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
+  if (!d || typeof d !== 'object') return false;
+  cfg = sanitize(d.cfg);
+  G = freshGame();
+  const fresh = typeof d.ts === 'number' && Date.now() - d.ts < STALE_MS;
+  // Only a game in progress is worth restoring. An unstarted or finished one starts fresh.
+  if (!fresh || !validGame(d.game) || !['running', 'paused'].includes(d.game.status)) return false;
+  G = d.game;
+  G.segP = 0; G.segW = 0;
+  G.status = 'paused';
+  return true;
+}
+
+/* ======================================================================
+   Game actions
+   ====================================================================== */
+let loopId = 0;
+function startLoop() { if (!loopId) loopId = setInterval(tick, 50); }
+function stopLoop() { if (loopId) { clearInterval(loopId); loopId = 0; } }
+
+function commit() {
+  if (G.status === 'running') startLoop(); else stopLoop();
+  if (isLive()) acquireWake(); else releaseWake();
+  render();
+  save();
+}
+
+function pushHistory(e) {
+  const s = clone(G);
+  if (G.status === 'running') s.elapsed = e;
+  history.push(s);
+  if (history.length > 300) history.shift();
+}
+
+// Overlap guard. A move registers the instant the finger lands. A second touch that lands while the finger
+// behind the previous accepted move is still down, and less than 0.1 s after it, is a hand brushing the
+// clock at the same moment, not a reply, so it is ignored. Once that finger has lifted, any new tap counts,
+// however soon: there is no debounce and no cooldown. Starting and resuming are decided when the finger
+// lifts, so nothing can overlap them.
+const OVERLAP_MS = 100;
+let heldPress = null;                    // { id, t } of the last accepted move while its finger is down (not saved)
+function overlapping() {
+  if (!heldPress) return false;
+  const gap = perfNow() - heldPress.t;
+  return gap >= 0 && gap < OVERLAP_MS;
+}
+function releaseHeld(e) { if (heldPress && (!e || e.pointerId === heldPress.id)) heldPress = null; }
+['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, releaseHeld, { capture: true, passive: true }));
+['blur', 'pagehide'].forEach(ev => window.addEventListener(ev, () => releaseHeld()));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') releaseHeld(); });
+
+function startGame(p) {
+  G.status = 'running';
+  G.active = 1 - p;                       // tapping your side starts your opponent's clock
+  G.elapsed = 0; G.segP = perfNow(); G.segW = Date.now();
+  lastBeepSec = null;
+  clickSound(p); buzz(12);
+  announce('Clock started');
+  commit();
+}
+
+function press(p) {
+  const e = elapsedNow();
+  const before = remainingOf(p, e);
+  if (before <= 0) { flagFall(p); return false; }   // the flag fell before the press
+  pushHistory(e);
+  let r = before;
+  const incMs = cfg.inc[p] * 1000;
+  if (cfg.mode === 'fischer') r += incMs;
+  else if (cfg.mode === 'bronstein') r += Math.min(e, incMs);
+  G.moves[p] += 1;
+  let bonus = 0;
+  if (cfg.bonusMoves > 0 && cfg.bonusMin > 0 && G.moves[p] === cfg.bonusMoves) {
+    bonus = cfg.bonusMin;
+    r += bonus * 60000;
+  }
+  G.rem[p] = r;
+  G.active = 1 - p;
+  G.elapsed = 0; G.segP = perfNow(); G.segW = Date.now();
+  lastBeepSec = null;
+  clickSound(p); buzz(12);
+  if (bonus) flashZone(p, '+' + bonus + ' min', 3500);
+  commit();
+  return true;
+}
+
+function pause() {
+  if (G.status !== 'running') return;
+  const e = elapsedNow();
+  if (remainingOf(G.active, e) <= 0) { flagFall(G.active); return; }
+  G.elapsed = e;
+  G.status = 'paused';
+  announce('Paused');
+  commit();
+}
+function resume() {
+  if (G.status !== 'paused') return;
+  G.status = 'running';
+  G.segP = perfNow(); G.segW = Date.now();
+  lastBeepSec = null;
+  announce('Resumed');
+  commit();
+}
+const togglePause = () => (G.status === 'running' ? pause() : resume());
+
+function flagFall(p) {
+  G.rem[p] = 0;
+  G.active = p; G.loser = p;
+  G.status = 'over';
+  G.elapsed = 0;
+  stopLoop(); releaseWake();
+  alarm();
+  announce((p === 0 ? 'Bottom' : 'Top') + ' player\u2019s time is up');
+  render(); save();
+}
+
+// Only a completed clock move can be undone: the start tap is never recorded, and every entry is the state
+// just before a move. Undo stays available after a timeout.
+function canUndo() {
+  return (G.status === 'paused' || G.status === 'over') && history.length > 0 &&
+    history[history.length - 1].status === 'running';
+}
+function undo() {
+  if (!canUndo()) return;
+  const hadFocus = document.activeElement === bUndo;
+  G = history.pop();
+  G.status = 'paused'; G.loser = -1;      // always come back paused, so the players can check the board
+  Z[0].flashUntil = Z[1].flashUntil = 0;
+  lastBeepSec = null;
+  announce('Undone');
+  commit();
+  if (hadFocus && bUndo.disabled) Z[G.active].root.focus();
+}
+
+function newGame() {
+  G = freshGame();
+  history.length = 0;
+  lastBeepSec = null;
+  commit();
+}
+
+/* ----------------------------------------------------------------------
+   Gestures
+   While a game runs, the only controls are a tap on your own half and a hold on the waiting half.
+   Everything else is a visible round button on the divider, shown only before the game, while paused
+   and after time is up. A touch held for HOLD_MS is a hold, never a tap.
+   ---------------------------------------------------------------------- */
+const HOLD_MS = 700;   // keep in sync with the .zone.holding transition in the CSS
+const SLOP = 24;       // px a finger may drift during a tap or a hold
+
+function holdKind(p) { return G.status === 'running' && G.active !== p ? 'pause' : ''; }
+function runHold() { pause(); }
+function runTap(p) {
+  if (G.status === 'idle') startGame(p);
+  else if (G.status === 'paused' && G.active === p) resume();
+  // A tap on the waiting half, or after the game has ended, does nothing on purpose.
+}
+
+function flashZone(p, text, ms) {
+  Z[p].flashText = text;
+  Z[p].flashUntil = perfNow() + ms;
+  render();
+  setTimeout(render, ms + 60);
+}
+
+/* ======================================================================
+   Rendering
+   ====================================================================== */
+function tick() {
+  if (G.status !== 'running') { render(); return; }
+  const e = elapsedNow();
+  const rem = remainingOf(G.active, e);
+  if (rem <= 0) { flagFall(G.active); return; }
+  if (cfg.beeps && cfg.sound) {
+    const sec = Math.ceil(rem / 1000);
+    if (sec <= 10 && sec !== lastBeepSec) {
+      lastBeepSec = sec;
+      beep(sec <= 3 ? 1175 : 880, 0.09, 0.22, 'square');
+    }
+  }
+  render();
+  const t = Date.now();
+  if (t - lastSave > 1000) { lastSave = t; save(); }
+}
+
+function render() {
+  const e = elapsedNow();
+  const live = isLive();
+  const nowP = perfNow();
+  setClass(app, 'st-' + G.status);
+
+  for (let p = 0; p < 2; p++) {
+    const z = Z[p];
+    const active = live && G.active === p;
+    const rem = Math.max(0, remainingOf(p, e));
+    const f = fmt(rem);
+    const flagged = G.status === 'over' && G.loser === p;
+
+    setText(z.time, f.t);
+    setClass(z.time, f.c);
+    // Warning colors scale down for very short games so they are not amber from the first second.
+    const lowAt = Math.min(30000, cfg.base[p] * 1000 / 3);
+    const critAt = Math.min(10000, cfg.base[p] * 1000 / 6);
+    setFlag(z.root, 'active', active);
+    setFlag(z.root, 'low', active && rem < lowAt);
+    setFlag(z.root, 'crit', active && rem < critAt);
+    setFlag(z.root, 'warn', live && !active && rem < lowAt);
+    setFlag(z.root, 'critw', live && !active && rem < critAt);
+    setFlag(z.root, 'flagged', flagged);
+
+    // One hint line per half. While a game is running it stays empty, apart from the
+    // delay countdown and the "extra time added" notice.
+    let foot = '', hint = '';
+    if (G.status === 'idle') { foot = caption(p); hint = 'Tap to start'; }
+    else if (G.status === 'over') foot = flagged ? 'Time\u2019s up' : '';
+    else if (G.status === 'paused') foot = active ? 'Paused \u00b7 Tap to resume' : 'Paused';
+    else if (z.flashText && nowP < z.flashUntil) foot = z.flashText;
+    else if (active && cfg.mode === 'delay') {
+      const left = delayMs(p) - e;
+      if (left > 0) foot = 'Delay ' + Math.ceil(left / 1000);
+    }
+    setFoot(z.foot, foot, hint); setHidden(z.foot, !foot); setFlag(z.foot, 'cap', !!hint);
+    setText(z.cnt, String(G.moves[p])); setHidden(z.cnt, !cfg.moveCounter);
+  }
+
+  // The visually hidden buttons (for keyboard and screen-reader users) mirror the state.
+  setDisabled(bPause, !live);
+  // The round buttons on the divider: hidden while a game runs.
+  setHidden(dock, G.status === 'running');
+  setHidden(bReset, G.status === 'idle'); setHidden(bUndo, G.status === 'idle');
+  setDisabled(bUndo, !canUndo());
+  syncFs();
+  setText(bPause, G.status === 'paused' ? 'Resume' : 'Pause');
+  setAttr(bSound, 'aria-pressed', String(cfg.sound));
+}
+
+/* ======================================================================
+   Input
+   ====================================================================== */
+function bindZone(p) {
+  const el = Z[p].root;
+  let id = null, timer = 0, kind = '', used = false, sx = 0, sy = 0, lastPointer = -1e9;
+  const release = () => { clearTimeout(timer); timer = 0; id = null; el.classList.remove('holding'); };
+
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    lastPointer = perfNow();
+    audioCtx();
+    // A move registers the instant the finger lands, so no time is lost in blitz.
+    if (G.status === 'running' && G.active === p) {
+      if (!overlapping() && press(p)) heldPress = { id: e.pointerId, t: perfNow() };
+      return;
+    }
+    release();                                   // a new touch replaces any stale one
+    id = e.pointerId; used = false; sx = e.clientX; sy = e.clientY;
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    kind = holdKind(p);
+    if (kind) el.classList.add('holding');
+    timer = setTimeout(() => {              // armed in every state: a long touch is a hold, never a tap
+      timer = 0;
+      el.classList.remove('holding');
+      used = true;
+      if (!kind || holdKind(p) !== kind) return;
+      buzz(30);
+      runHold();
+    }, HOLD_MS);
+  });
+  el.addEventListener('pointermove', e => {
+    if (e.pointerId !== id || used) return;
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) > SLOP) {   // a drag is neither a tap nor a hold
+      used = true;
+      clearTimeout(timer); timer = 0;
+      el.classList.remove('holding');
+    }
+  });
+  el.addEventListener('pointerup', e => {
+    lastPointer = perfNow();
+    if (e.pointerId !== id) return;
+    const consumed = used;
+    release();
+    if (!consumed) runTap(p);
+  });
+  el.addEventListener('pointercancel', e => { if (e.pointerId === id) release(); });
+  el.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+      e.preventDefault();
+      audioCtx();
+      if (G.status === 'running' && G.active === p) press(p); else runTap(p);
+    }
+  });
+  // Assistive technology (TalkBack, Switch Access) activates a button with a plain click and no pointer
+  // events before it. A real touch or mouse click has detail >= 1 and was already handled above.
+  el.addEventListener('click', e => {
+    if (e.detail !== 0 || perfNow() - lastPointer < 800) return;
+    audioCtx();
+    if (G.status === 'running' && G.active === p) press(p); else runTap(p);
+  });
+}
+bindZone(0);
+bindZone(1);
+app.addEventListener('contextmenu', e => e.preventDefault());
+
+bPause.addEventListener('click', togglePause);
+bUndo.addEventListener('click', undo);
+bReset.addEventListener('click', () => { if (G.status !== 'idle') openConfirm(); });
+bSettings.addEventListener('click', openSheet);
+bSound.addEventListener('click', () => {
+  cfg.sound = !cfg.sound;
+  render(); save();
+  if (cfg.sound) clickSound(0);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (!confirmEl.hidden) closeConfirm(true);
+    else if (!sheet.hidden) closeSheet(true);
+    return;
+  }
+  if (!sheet.hidden || !confirmEl.hidden) return;
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'p' || e.key === 'P') togglePause();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (G.status === 'running') tick(); else render();
+    if (isLive()) acquireWake();
+  } else {
+    // A call, another app or a locked screen: nobody is playing, so the running clock must not keep burning.
+    if (cfg.autoPause && G.status === 'running') pause();
+    save();
+  }
+});
+window.addEventListener('pagehide', save);
+window.addEventListener('pageshow', e => { if (e.persisted) { if (G.status === 'running') tick(); else render(); } });
+
+/* ======================================================================
+   Reset confirmation
+   ====================================================================== */
+let confirmResume = false;
+function openConfirm() {
+  confirmResume = G.status === 'running';
+  if (confirmResume) pause();       // the running clock must not keep burning behind a dialog
+  confirmEl.hidden = false;
+  $('.panel', confirmEl).focus();
+}
+function closeConfirm(resumeIfNeeded) {
+  confirmEl.hidden = true;
+  if (resumeIfNeeded && confirmResume && G.status === 'paused') resume();
+  confirmResume = false;
+  if (!bReset.hidden) bReset.focus();
+}
+$('#cfNo').addEventListener('click', () => closeConfirm(true));
+$('#cfYes').addEventListener('click', () => { closeConfirm(false); newGame(); bSettings.focus(); });
+confirmEl.addEventListener('click', e => { if (e.target === confirmEl) closeConfirm(true); });
+
+/* ======================================================================
+   Settings sheet
+   The sheet edits a draft. Nothing changes until "Apply" / "Done".
+   ====================================================================== */
+let draft = null;
+
+const stepper = (id, label, mode) =>
+  '<div class="stepper">' +
+  '<button type="button" class="sb" data-id="' + id + '" data-d="-1" aria-label="Decrease ' + label + '">\u2212</button>' +
+  '<input id="' + id + '" type="text" inputmode="' + mode + '" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="' + label + '">' +
+  '<button type="button" class="sb" data-id="' + id + '" data-d="1" aria-label="Increase ' + label + '">+</button>' +
+  '</div>';
+const row = (text, id, label, mode, extraId) =>
+  '<div class="row"><span class="l"' + (extraId ? ' id="' + extraId + '"' : '') + '>' + text + '</span>' + stepper(id, label, mode) + '</div>';
+
+function buildSheet() {
+  $('#presets').innerHTML = PRESETS.map((p, i) =>
+    '<button type="button" class="chip" data-preset="' + i + '" aria-pressed="false"' +
+    (p.title ? ' title="' + p.title + '" aria-label="' + p.title + '"' : '') + '>' + p.label + '</button>').join('');
+  [0, 1].forEach(i => {
+    const who = i === 0 ? 'bottom player' : 'top player';
+    $('#blk' + i).innerHTML =
+      '<h4 class="bh" id="bh' + i + '"></h4>' +
+      row('Minutes', 'f-min-' + i, 'Minutes, ' + who, 'numeric') +
+      row('Seconds', 'f-sec-' + i, 'Seconds, ' + who, 'numeric') +
+      row('Increment (sec)', 'f-inc-' + i, 'Increment in seconds, ' + who, 'decimal', 'incl' + i);
+  });
+  $('#bonusRows').innerHTML =
+    row('After move number', 'f-bm', 'Move number', 'numeric') +
+    row('Add minutes', 'f-bmin', 'Minutes to add', 'numeric');
+
+  if (!navigator.vibrate) $('#rowVib').hidden = true;
+  if (!navigator.wakeLock) {
+    $('#optWake').disabled = true;
+    $('#wakeNote').textContent = 'Not available here. Raise your phone\u2019s screen timeout instead.';
+  }
+}
+
+function setVal(id, v) { const el = document.getElementById(id); if (el) el.value = String(v); }
+
+function presetMatches(p) {
+  return draft.mode === 'fischer' && !draft.split
+    && draft.base[0] === p.base && draft.inc[0] === p.inc
+    && draft.bonusMoves === (p.bm || 0) && draft.bonusMin === (p.bmin || 0);
+}
+function validateDraft() {
+  if (draft.base[0] < 1 || (draft.split && draft.base[1] < 1)) return 'Each player needs at least 1 second.';
+  return '';
+}
+
+// skipId: the input the person is typing in right now (do not overwrite it).
+function refreshFields(skipId) {
+  if (!draft) return;
+  const put = (id, v) => { if (id !== skipId) setVal(id, v); };
+  for (let i = 0; i < 2; i++) {
+    put('f-min-' + i, Math.floor(draft.base[i] / 60));
+    put('f-sec-' + i, draft.base[i] % 60);
+    put('f-inc-' + i, num1(draft.inc[i]));
+  }
+  put('f-bm', draft.bonusMoves);
+  put('f-bmin', draft.bonusMin);
+
+  $('#blk1').hidden = !draft.split;
+  $('#bh0').textContent = draft.split ? 'Bottom player' : 'Both players';
+  $('#bh1').textContent = 'Top player';
+  const incLabel = draft.mode === 'fischer' ? 'Increment (sec)' : 'Delay (sec)';
+  $('#incl0').textContent = incLabel;
+  $('#incl1').textContent = incLabel;
+  $$('#modeSeg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === draft.mode)));
+  $('#modeHint').textContent = HINTS[draft.mode];
+  $$('#presets .chip').forEach((b, i) => b.setAttribute('aria-pressed', String(presetMatches(PRESETS[i]))));
+  $('#bonusRows').classList.toggle('off', draft.bonusMoves === 0);
+  $$('[data-key]', sheet).forEach(el => { el.checked = !!draft[el.dataset.key]; });
+
+  const err = validateDraft();
+  const errEl = $('#sheetErr');
+  errEl.textContent = err; errEl.hidden = !err;
+  const apply = $('#sheetApply');
+  apply.disabled = !!err;
+  const changed = timeKey(sanitize(draft)) !== timeKey(cfg);
+  apply.textContent = changed ? (isLive() ? 'Apply & restart game' : 'Apply') : 'Done';
+}
+
+function setBase(i, total) {
+  total = clamp(Math.round(total), 0, MAX_BASE);
+  draft.base[i] = total;
+  if (!draft.split) draft.base[1 - i] = total;
+}
+function setInc(i, v) {
+  v = clamp(Math.round(v * 10) / 10, 0, 3600);
+  draft.inc[i] = v;
+  if (!draft.split) draft.inc[1 - i] = v;
+}
+const FIELD_RE = /^f-(min|sec|inc)-([01])$/;
+
+function onField(id, v, typing) {
+  const m = FIELD_RE.exec(id);
+  if (m) {
+    const i = +m[2];
+    if (m[1] === 'min') setBase(i, Math.round(v) * 60 + (draft.base[i] % 60));
+    else if (m[1] === 'sec') {
+      if (typing && v >= 60) return;     // normalize overflow when the field is committed
+      setBase(i, Math.floor(draft.base[i] / 60) * 60 + Math.round(v));
+    } else setInc(i, v);
+  } else if (id === 'f-bm') draft.bonusMoves = clamp(Math.round(v), 0, 999);
+  else if (id === 'f-bmin') draft.bonusMin = clamp(Math.round(v), 0, 999);
+}
+function onStep(id, dir) {
+  const m = FIELD_RE.exec(id);
+  if (m) {
+    const i = +m[2];
+    if (m[1] === 'min') setBase(i, draft.base[i] + dir * 60);
+    else if (m[1] === 'sec') setBase(i, draft.base[i] + dir * 5);
+    else setInc(i, draft.inc[i] + dir);
+  } else if (id === 'f-bm') draft.bonusMoves = clamp(draft.bonusMoves + dir * 5, 0, 999);
+  else if (id === 'f-bmin') draft.bonusMin = clamp(draft.bonusMin + dir * 5, 0, 999);
+  refreshFields();
+}
+function applyPreset(i) {
+  const p = PRESETS[i];
+  draft.mode = 'fischer';
+  draft.split = false;
+  draft.base = [p.base, p.base];
+  draft.inc = [p.inc, p.inc];
+  draft.bonusMoves = p.bm || 0;
+  draft.bonusMin = p.bmin || 0;
+  refreshFields();
+}
+
+let sheetResume = false;
+let downInSheet = false, downOnBackdrop = false;   // where the current press began; see the click handler below
+function openSheet() {
+  sheetResume = G.status === 'running';   // settings pause a running game; closing them resumes it
+  if (sheetResume) pause();
+  draft = clone(cfg);
+  downInSheet = false; downOnBackdrop = false;
+  refreshFields();
+  sheet.hidden = false;
+  const panel = $('.panel', sheet);
+  panel.scrollTop = 0;
+  panel.focus();
+}
+function closeSheet(resumeIfNeeded) {
+  sheet.hidden = true;
+  draft = null;
+  bSettings.focus();
+  if (resumeIfNeeded && sheetResume && G.status === 'paused') resume();
+  sheetResume = false;
+}
+// A tap on a button does not always take focus away from a field (iOS Safari), so a value that is
+// still being typed may never have been committed. Commit it before the draft is used.
+function commitField() {
+  const el = document.activeElement;
+  if (!draft || !el || el.tagName !== 'INPUT' || el.type !== 'text' || !sheet.contains(el)) return;
+  onField(el.id, toNumber(el.value), false);
+  refreshFields();     // shows the normalized value (75 seconds becomes 1:15), so a second commit changes nothing
+}
+function applySheet() {
+  commitField();
+  if (!draft || validateDraft()) return;
+  const next = sanitize(draft);
+  const restart = timeKey(next) !== timeKey(cfg);
+  cfg = next;
+  applyBodyFlags();
+  closeSheet(!restart);
+  if (!cfg.wake) releaseWake();
+  if (restart) newGame(); else commit();
+}
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function fsOk() {
+  const d = document, de = d.documentElement;
+  return !!(de.requestFullscreen || de.webkitRequestFullscreen) && d.fullscreenEnabled !== false && d.webkitFullscreenEnabled !== false;
+}
+const FS_IN = '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>';
+const FS_OUT = '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>';
+// The button follows the real state of the browser, however full screen was entered or left.
+function syncFs() {
+  const on = fsOn(), label = on ? 'Exit full screen' : 'Full screen', icon = on ? FS_OUT : FS_IN;
+  setHidden(bFs, !fsOk());
+  setAttr(bFs, 'aria-label', label); setAttr(bFs, 'title', label);
+  const svg = bFs.firstElementChild;
+  if (svg.dataset.k !== icon) { svg.innerHTML = icon; svg.dataset.k = icon; }
+}
+function toggleFullscreen() {
+  const d = document, el = d.documentElement;
+  try {
+    const r = fsOn() ? (d.exitFullscreen || d.webkitExitFullscreen).call(d) : (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+    if (r && r.catch) r.catch(() => {});
+  } catch (_) {}
+}
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, syncFs));
+bFs.addEventListener('click', toggleFullscreen);
+
+sheet.addEventListener('pointerdown', e => { downInSheet = true; downOnBackdrop = e.target === sheet; });
+sheet.addEventListener('click', e => {
+  // The finger that opened this sheet with a hold may be lifted over a control. That is not a tap on it.
+  // (Keyboard and assistive-technology clicks have detail 0 and always count.)
+  if (e.detail !== 0 && !downInSheet) return;
+  if (e.target === sheet) { if (downOnBackdrop) closeSheet(true); return; }
+  const b = e.target.closest ? e.target.closest('button') : null;
+  if (!b || !draft) return;
+  commitField();
+  if (b.classList.contains('sb')) onStep(b.dataset.id, +b.dataset.d);
+  else if (b.dataset.mode) { draft.mode = b.dataset.mode; refreshFields(); }
+  else if (b.dataset.preset !== undefined) applyPreset(+b.dataset.preset);
+  else if (b.id === 'sheetClose' || b.id === 'sheetCancel') closeSheet(true);
+  else if (b.id === 'sheetApply') applySheet();
+});
+sheet.addEventListener('input', e => {
+  const el = e.target;
+  if (!draft || el.tagName !== 'INPUT' || el.type !== 'text') return;
+  onField(el.id, toNumber(el.value), true);
+  refreshFields(el.id);
+});
+sheet.addEventListener('change', e => {
+  const el = e.target;
+  if (!draft || el.tagName !== 'INPUT') return;
+  if (el.type === 'checkbox') {
+    const k = el.dataset.key;
+    draft[k] = el.checked;
+    if (k === 'split' && !el.checked) { draft.base[1] = draft.base[0]; draft.inc[1] = draft.inc[0]; }
+  } else {
+    onField(el.id, toNumber(el.value), false);
+  }
+  refreshFields();
+});
+// Keep Tab inside an open dialog, as aria-modal promises.
+function trapTab(e, dialog) {
+  if (e.key !== 'Tab') return;
+  const items = $$('button, input, summary, [tabindex="0"]', dialog).filter(el => !el.disabled && el.getClientRects().length > 0);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0], last = items[items.length - 1], at = document.activeElement;
+  if (e.shiftKey && (at === first || at === $('.panel', dialog) || !dialog.contains(at))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (at === last || !dialog.contains(at))) { e.preventDefault(); first.focus(); }
+}
+sheet.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') e.target.blur();
+  trapTab(e, sheet);
+});
+confirmEl.addEventListener('keydown', e => trapTab(e, confirmEl));
+sheet.addEventListener('focusin', e => {
+  const t = e.target;
+  if (t.tagName === 'INPUT' && t.type === 'text') setTimeout(() => { try { t.select(); } catch (_) {} }, 0);
+});
+
+/* ======================================================================
+   Start
+   ====================================================================== */
+load();               // a game in progress comes back paused
+applyBodyFlags();
+buildSheet();
+render();
+if (isLive()) acquireWake();
+
+// Offline support. Only over https (or localhost); a file:// page simply skips it.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
+})();
+</script>
+</body>
+</html>
